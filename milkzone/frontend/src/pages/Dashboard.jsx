@@ -17,9 +17,10 @@ function Dashboard() {
     const fetchAreas = async () => {
         try {
             const res = await axios.get(`${API_URL}/areas`);
-            setAreas(res.data);
+            setAreas(Array.isArray(res.data) ? res.data : []);
         } catch (err) {
             console.error(err);
+            setAreas([]);
         }
     };
 
@@ -59,6 +60,7 @@ function Dashboard() {
             )}
 
             <div className="grid">
+                {areas.length === 0 && <p>No areas found</p>}
                 {areas.map(area => (
                     <Link to={`/area/${area.name}`} key={area._id} style={{ textDecoration: 'none', color: 'inherit' }}>
                         <div className="glass-card">
@@ -75,7 +77,7 @@ function Dashboard() {
                             </div>
                             <div style={{ marginTop: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--secondary)', fontWeight: 'bold' }}>
                                 <IndianRupee size={16} />
-                                <span>{area.totalAmount.toLocaleString()}</span>
+                                <span >{area.totalAmount.toLocaleString()}</span>
                             </div>
                         </div>
                     </Link>

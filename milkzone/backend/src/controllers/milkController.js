@@ -3,59 +3,71 @@ const Customer = require('../models/Customer');
 const Entry = require('../models/Entry');
 
 // Area Controllers
-exports.getAreas = async (req, res) => {
+// Area Summary: GET /api/summary/:area
+exports.getSummary = async (req, res) => {
     try {
-        const areas = await Area.find();
-        // Get totals for each area
-        const areasWithTotals = await Promise.all(areas.map(async (area) => {
-            const customers = await Customer.countDocuments({ area: area.name });
-            const entries = await Entry.find({ area: area.name });
-            const totalMilk = entries.reduce((acc, curr) => acc + curr.litre, 0);
-            const totalAmount = entries.reduce((acc, curr) => acc + curr.amount, 0);
-            return {
-                ...area.toObject(),
-                customerCount: customers,
-                totalMilk,
-                totalAmount
-            };
-        }));
-        res.json(areasWithTotals);
+        const { area } = req.params;
+        const customers = await Customer.countDocuments({ area });
+        const entries = await Entry.find({ area });
+
+        const totalMilk = entries.reduce((acc, curr) => acc + curr.litre, 0);
+        const totalAmount = entries.reduce((acc, curr) => acc + curr.amount, 0);
+
+        res.json({
+            area,
+            totalCustomers: customers,
+            totalMilk,
+            totalAmount
+        });
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
 };
 
-exports.addArea = async (req, res) => {
+// Customer Ledger: GET /api/customer/:area/:customer
+exports.getCustomerLedger = async (req, res) => {
     try {
-        const newArea = new Area({ name: req.body.name });
-        await newArea.save();
-        res.status(201).json(newArea);
-    } catch (err) {
-        res.status(400).json({ message: err.message });
-    }
-};
+        const { area, customer } = req.params;
+        const entries = await Entry.find({ area, customer }).sort({ date: 1, timeSlot: 1 });
 
-// Customer Controllers
-exports.getCustomersByArea = async (req, res) => {
-    try {
-        const customers = await Customer.find({ area: req.params.areaName });
-        res.json(customers);
+        // Calculate totals
+        const totalAmount = entries.reduce((acc, curr) => acc + curr.amount, 0);
+        const unpaidAmount = entries.filter(e => e.paymentStatus === 'UNPAID')
+            .reduce((acc, curr) => acc + curr.amount, 0);
+
+        res.json({
+            area,
+            customer,
+            entries,
+            totalAmount,
+            unpaidAmount
+        });
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
 };
 
-exports.addCustomer = async (req, res) => {
+// Clear Payment: POST /api/payment
+exports.clearPayment = async (req, res) => {
     try {
-        const newCustomer = new Customer(req.body);
-        await newCustomer.save();
-        res.status(201).json(newCustomer);
+        const { area, customer } = req.body;
+
+        // Update all UNPAID entries for this customer to PAID
+        const result = await Entry.updateMany(
+            { area, customer, paymentStatus: 'UNPAID' },
+            { $set: { paymentStatus: 'PAID' } }
+        );
+
+        res.json({
+            message: 'Payment Cleared',
+            updatedCount: result.modifiedCount
+        });
     } catch (err) {
-        res.status(400).json({ message: err.message });
+        res.status(500).json({ message: err.message });
     }
 };
 
-// Entry Controllers
+// Add Entry: POST /api/entry
 exports.addEntry = async (req, res) => {
     try {
         const { date, area, customer, timeSlot, milkType, rate, litre, milkStatus, paymentStatus } = req.body;
@@ -78,7 +90,7 @@ exports.addEntry = async (req, res) => {
             litre: finalLitre,
             amount: finalAmount,
             milkStatus,
-            paymentStatus
+            paymentStatus: paymentStatus || 'UNPAID'
         });
 
         await newEntry.save();
@@ -88,44 +100,28 @@ exports.addEntry = async (req, res) => {
     }
 };
 
-exports.getEntriesByCustomer = async (req, res) => {
+// Keep existing helpers if needed, but above are the CORE spec methods.
+// Re-exporting helpers if they were used by frontend dashboard (Area list)
+exports.getAreas = async (req, res) => {
     try {
-        const { customerName, areaName, month } = req.query; // month as YYYY-MM
-        const query = { customer: customerName, area: areaName };
-        if (month) {
-            query.date = { $regex: new RegExp(`^${month}`) };
-        }
-        const entries = await Entry.find(query).sort({ date: 1, timeSlot: 1 });
-        res.json(entries);
-    } catch (err) {
-        res.status(500).json({ message: err.message });
-    }
+        const areas = await Area.find();
+        res.json(areas);
+    } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
-exports.updatePaymentStatus = async (req, res) => {
+exports.addArea = async (req, res) => {
     try {
-        const { entryId, paymentStatus } = req.body;
-        const entry = await Entry.findByIdAndUpdate(entryId, { paymentStatus }, { new: true });
-        res.json(entry);
-    } catch (err) {
-        res.status(400).json({ message: err.message });
-    }
+        const newArea = new Area({ name: req.body.name });
+        await newArea.save();
+        res.status(201).json(newArea);
+    } catch (err) { res.status(400).json({ message: err.message }); }
 };
 
-// Reporting
-exports.getReports = async (req, res) => {
+exports.addCustomer = async (req, res) => {
     try {
-        const { type, area, month } = req.query;
-        let query = {};
-        if (area) query.area = area;
-        if (month) query.date = { $regex: new RegExp(`^${month}`) };
-
-        const entries = await Entry.find(query);
-
-        // Process reporting logic based on type
-        // ...
-        res.json(entries);
-    } catch (err) {
-        res.status(500).json({ message: err.message });
-    }
+        const newCustomer = new Customer(req.body);
+        await newCustomer.save();
+        res.status(201).json(newCustomer);
+    } catch (err) { res.status(400).json({ message: err.message }); }
 };
+
